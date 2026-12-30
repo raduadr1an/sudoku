@@ -16,7 +16,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -44,6 +43,33 @@ const MISTAKE_OPTIONS: { value: MistakeMode; title: string; desc: string }[] = [
     desc: 'No automatic error highlights while you solve.',
   },
 ];
+
+function ToggleSwitch({
+  value,
+  onValueChange,
+}: {
+  value: boolean;
+  onValueChange: (next: boolean) => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      onPress={() => onValueChange(!value)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      hitSlop={6}
+      style={[
+        styles.switchTrack,
+        {
+          backgroundColor: value ? colors.accentGold : colors.cellGiven,
+          alignItems: value ? 'flex-end' : 'flex-start',
+        },
+      ]}
+    >
+      <View style={styles.switchThumb} />
+    </Pressable>
+  );
+}
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -307,8 +333,8 @@ export default function SettingsScreen() {
                   style={[
                     styles.radio,
                     {
-                      borderColor: active ? colors.accent : colors.border,
-                      backgroundColor: active ? colors.accent : 'transparent',
+                      borderColor: active ? colors.accentGold : colors.border,
+                      backgroundColor: active ? colors.accentGold : 'transparent',
                     },
                   ]}
                 >
@@ -316,7 +342,7 @@ export default function SettingsScreen() {
                     <View
                       style={[
                         styles.radioDot,
-                        { backgroundColor: colors.accentContrast },
+                        { backgroundColor: '#FFFFFF' },
                       ]}
                     />
                   )}
@@ -376,11 +402,9 @@ export default function SettingsScreen() {
                   {item.desc}
                 </Text>
               </View>
-              <Switch
+              <ToggleSwitch
                 value={settings[item.key]}
                 onValueChange={(val) => updateSettings({ [item.key]: val })}
-                trackColor={{ false: colors.surfaceSubtle, true: colors.accent }}
-                thumbColor="#FFFFFF"
               />
             </View>
           ))}
@@ -581,5 +605,23 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
+  },
+  switchTrack: {
+    width: 46,
+    height: 26,
+    borderRadius: 13,
+    padding: 3,
+    justifyContent: 'center',
+  },
+  switchThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.18,
+    shadowRadius: 1.5,
+    elevation: 2,
   },
 });
