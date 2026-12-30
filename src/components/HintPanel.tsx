@@ -63,7 +63,9 @@ export function HintPanel({ hint, step, onExplain, onApply, onDismiss }: HintPan
           accessibilityRole="button"
           accessibilityLabel="Dismiss hint"
         >
-          <X size={16} color={colors.inkMuted} />
+          <View pointerEvents="none">
+            <X size={16} color={colors.inkMuted} />
+          </View>
         </Pressable>
       </View>
 

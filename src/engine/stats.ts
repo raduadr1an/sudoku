@@ -1,4 +1,5 @@
-import type { GameProgress, RecentSolve, StatsSummary, TimeBucket } from './types';
+import { hasAnyProgress } from './board';
+import type { GameProgress, PuzzleEntry, RecentSolve, StatsSummary, TimeBucket } from './types';
 
 function isoToDayNumber(isoDate: string): number {
   const [y, m, d] = isoDate.split('-').map(Number);
@@ -15,13 +16,25 @@ function toLocalIsoDate(date: Date): string {
 export function computeStats(
   progressByDate: Record<string, GameProgress>,
   totalArchiveCount: number,
-  now: Date = new Date()
+  now: Date = new Date(),
+  puzzleByDate?: Map<string, PuzzleEntry>
 ): StatsSummary {
   const entries = Object.values(progressByDate);
   const completed = entries.filter((p) => p.completed);
-  const inProgress = entries.filter(
-    (p) => !p.completed && (p.elapsedSeconds > 0 || p.history.length > 0)
-  );
+  const inProgress = entries.filter((p) => {
+    if (p.completed) return false;
+    const puzzle = puzzleByDate?.get(p.date);
+    if (puzzle) return hasAnyProgress(p, puzzle);
+    return (
+      p.elapsedSeconds > 0 ||
+      p.history.length > 0 ||
+      p.hintsUsed > 0 ||
+      p.mistakesCount > 0 ||
+      Boolean(p.autoCandidatesEnabled) ||
+      p.candidates.some((c) => c !== 0) ||
+      Boolean(p.autoEliminated?.some((c) => c !== 0))
+    );
+  });
 
   const times = completed.map((p) => p.elapsedSeconds).filter((t) => t >= 0);
   const bestTimeSeconds = times.length > 0 ? Math.min(...times) : null;

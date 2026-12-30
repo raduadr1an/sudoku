@@ -10,7 +10,7 @@ interface MiniBoardPreviewProps {
 
 export function MiniBoardPreview({ puzzle, values, size = 108 }: MiniBoardPreviewProps) {
   const { colors } = useTheme();
-  const inner = size - 2;
+  const inner = size - 3;
   const cellSize = inner / 9;
 
   return (

@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Pause, Play, Settings } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -27,7 +27,9 @@ import {
   formatTime,
   getDisplayedCandidates,
   getRemainingDigitCounts,
+  hasAnyProgress,
   placeDigit,
+  recordHintRevealed,
   toggleAutoCandidatesMode,
   toggleCandidate,
   undoMove,
@@ -35,6 +37,7 @@ import {
 import { getVisibleErrorCells } from '../../src/engine/candidates';
 import { findNextHint } from '../../src/engine/hints';
 import { computeStats } from '../../src/engine/stats';
+import { mergeSingleProgress, progressesMatch } from '../../src/engine/syncMerge';
 import type { Digit, GameProgress, HintResult } from '../../src/engine/types';
 import { useApp } from '../../src/store/AppContext';
 import { FONTS } from '../../src/theme/tokens';
@@ -76,30 +79,58 @@ export default function GameScreen() {
   const [hintStep, setHintStep] = useState<1 | 2>(1);
   const [showVictory, setShowVictory] = useState(false);
   const [isPersonalBest, setIsPersonalBest] = useState(false);
+  const [isFocused, setIsFocused] = useState(true);
 
   const loadedDateRef = useRef<string | null>(null);
   const progressRef = useRef<GameProgress | null>(null);
   const lastSavedTickRef = useRef<number>(-1);
+  const hintCountedRef = useRef(false);
+  const puzzleRef = useRef(puzzle);
   progressRef.current = progress;
+  puzzleRef.current = puzzle;
 
-  // Initialize progress once hydrated for the active route date
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      return () => {
+        setIsFocused(false);
+      };
+    }, [])
+  );
+
+  // Initialize progress once hydrated for the active route date, and reconcile incoming cloud syncs
   useEffect(() => {
     if (!hydrated || !puzzle) return;
-    if (loadedDateRef.current === puzzle.date) return;
-    loadedDateRef.current = puzzle.date;
-
     const existing = progressByDate[puzzle.date];
-    const initial = existing ?? createInitialProgress(puzzle);
-    lastSavedTickRef.current = initial.elapsedSeconds;
-    setProgress(initial);
-    setSelectedCell(null);
-    setNotesMode(false);
-    setPaused(false);
-    setHint(null);
-    setHintStep(1);
-    setShowVictory(false);
-    setIsPersonalBest(false);
-    setLastPlayedDate(puzzle.date);
+
+    if (loadedDateRef.current !== puzzle.date) {
+      loadedDateRef.current = puzzle.date;
+      const initial = existing ?? createInitialProgress(puzzle);
+      lastSavedTickRef.current = initial.elapsedSeconds;
+      hintCountedRef.current = false;
+      setProgress(initial);
+      setSelectedCell(null);
+      setNotesMode(false);
+      setPaused(false);
+      setHint(null);
+      setHintStep(1);
+      setShowVictory(false);
+      setIsPersonalBest(false);
+      setLastPlayedDate(puzzle.date);
+      return;
+    }
+
+    if (!existing) return;
+    const curr = progressRef.current;
+    if (!curr || curr.date !== puzzle.date) return;
+
+    const winner = mergeSingleProgress(curr, existing);
+    if (winner === existing && !progressesMatch(curr, existing)) {
+      lastSavedTickRef.current = existing.elapsedSeconds;
+      setProgress(existing);
+      setHint(null);
+      setHintStep(1);
+    }
   }, [hydrated, puzzle, progressByDate, setLastPlayedDate]);
 
   const commitProgress = useCallback(
@@ -120,9 +151,9 @@ export default function GameScreen() {
     return () => sub.remove();
   }, []);
 
-  // 1-second timer while active, unpaused, and unsolved (pure state updater)
+  // 1-second timer while focused, active, unpaused, and unsolved (pure state updater)
   useEffect(() => {
-    if (!progress || paused || progress.completed) return;
+    if (!progress || paused || !isFocused || progress.completed) return;
     const id = setInterval(() => {
       setProgress((prev) => {
         if (!prev || prev.completed) return prev;
@@ -130,7 +161,7 @@ export default function GameScreen() {
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [paused, Boolean(progress?.completed), Boolean(progress)]);
+  }, [paused, isFocused, Boolean(progress?.completed), Boolean(progress)]);
 
   // Persist timer every 5 seconds outside of state updaters / render passes
   useEffect(() => {
@@ -144,14 +175,16 @@ export default function GameScreen() {
       return;
     }
     lastSavedTickRef.current = progress.elapsedSeconds;
-    saveProgress(progress);
+    saveProgress({ ...progress, updatedAt: new Date().toISOString() });
   }, [progress, saveProgress]);
 
   // Flush latest progress when leaving GameScreen (e.g. Android hardware back)
   useEffect(() => {
     return () => {
-      if (progressRef.current) {
-        saveProgress(progressRef.current);
+      const curr = progressRef.current;
+      const puz = puzzleRef.current;
+      if (curr && puz && hasAnyProgress(curr, puz)) {
+        saveProgress({ ...curr, updatedAt: new Date().toISOString() });
       }
     };
   }, [saveProgress]);
@@ -238,6 +271,7 @@ export default function GameScreen() {
       puzzle.solution
     );
     if (found) {
+      hintCountedRef.current = false;
       setHint(found);
       setHintStep(1);
       if (found.targetCells.length > 0) {
@@ -247,11 +281,22 @@ export default function GameScreen() {
     }
   }, [puzzle, paused, settings.hapticsEnabled]);
 
+  const handleExplainHint = useCallback(() => {
+    const curr = progressRef.current;
+    if (!curr || !hint) return;
+    if (hint.category !== 'mistake' && !hintCountedRef.current) {
+      hintCountedRef.current = true;
+      commitProgress(recordHintRevealed(curr));
+    }
+    setHintStep(2);
+  }, [hint, commitProgress]);
+
   const handleApplyHint = useCallback(() => {
     const curr = progressRef.current;
     if (!curr || !puzzle || !hint) return;
     const prevBest = computeStats(progressByDate, puzzles.length).bestTimeSeconds;
-    const res = applyHintToBoard(curr, puzzle, hint, settings);
+    const res = applyHintToBoard(curr, puzzle, hint, settings, hintCountedRef.current);
+    hintCountedRef.current = false;
     commitProgress(res.progress);
     setHint(null);
     setHintStep(1);
@@ -270,15 +315,22 @@ export default function GameScreen() {
     const doReset = () => {
       clearPuzzleProgress(puzzle.date);
       const fresh = createInitialProgress(puzzle);
+      lastSavedTickRef.current = 0;
+      hintCountedRef.current = false;
       setProgress(fresh);
-      saveProgress(fresh);
       setHint(null);
+      setHintStep(1);
       setPaused(false);
       setSelectedCell(null);
       setNotesMode(false);
     };
     if (Platform.OS === 'web') {
-      doReset();
+      if (
+        typeof window !== 'undefined' &&
+        window.confirm('Clear all digits, notes, and timer progress for this puzzle?')
+      ) {
+        doReset();
+      }
       return;
     }
     Alert.alert(
@@ -289,13 +341,25 @@ export default function GameScreen() {
         { text: 'Restart', style: 'destructive', onPress: doReset },
       ]
     );
-  }, [puzzle, clearPuzzleProgress, saveProgress]);
+  }, [puzzle, clearPuzzleProgress]);
 
   // Web keyboard shortcuts
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (paused) return;
+      if (!isFocused || paused || showVictory) return;
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        const tag = target.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          target.isContentEditable
+        ) {
+          return;
+        }
+      }
       if (e.key >= '1' && e.key <= '9') {
         handleDigitInput(Number(e.key) as Digit);
         return;
@@ -331,7 +395,7 @@ export default function GameScreen() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [paused, selectedCell, handleDigitInput, handleErase, handleUndo]);
+  }, [isFocused, paused, showVictory, selectedCell, handleDigitInput, handleErase, handleUndo]);
 
   const errorCells = useMemo(() => {
     if (!progress || !puzzle) return new Set<number>();
@@ -347,7 +411,11 @@ export default function GameScreen() {
   );
 
   const handleBack = useCallback(() => {
-    if (progressRef.current) saveProgress(progressRef.current);
+    const curr = progressRef.current;
+    const puz = puzzleRef.current;
+    if (curr && puz && hasAnyProgress(curr, puz)) {
+      saveProgress({ ...curr, updatedAt: new Date().toISOString() });
+    }
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -481,9 +549,10 @@ export default function GameScreen() {
       <HintPanel
         hint={hint}
         step={hintStep}
-        onExplain={() => setHintStep(2)}
+        onExplain={handleExplainHint}
         onApply={handleApplyHint}
         onDismiss={() => {
+          hintCountedRef.current = false;
           setHint(null);
           setHintStep(1);
         }}

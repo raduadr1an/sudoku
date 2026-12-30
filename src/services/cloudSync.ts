@@ -18,6 +18,8 @@ export interface PuzzleProgressRow {
   hints_used: number;
   mistakes_count: number;
   auto_candidates_used: boolean;
+  auto_candidates_enabled: boolean;
+  auto_eliminated: number[];
   updated_at: string;
 }
 
@@ -56,9 +58,12 @@ export function progressToRow(userId: string, progress: GameProgress): PuzzlePro
     .padEnd(81, '0');
 
   const candidates = new Array<number>(81);
+  const autoEliminated = new Array<number>(81);
   for (let i = 0; i < 81; i++) {
     const c = progress.candidates[i] ?? 0;
     candidates[i] = Number.isFinite(c) ? c & 0x1ff : 0;
+    const e = progress.autoEliminated?.[i] ?? 0;
+    autoEliminated[i] = Number.isFinite(e) ? e & 0x1ff : 0;
   }
 
   return {
@@ -72,14 +77,18 @@ export function progressToRow(userId: string, progress: GameProgress): PuzzlePro
     hints_used: Math.max(0, Math.floor(progress.hintsUsed)),
     mistakes_count: Math.max(0, Math.floor(progress.mistakesCount)),
     auto_candidates_used: Boolean(progress.autoCandidatesUsed),
+    auto_candidates_enabled: Boolean(progress.autoCandidatesEnabled),
+    auto_eliminated: autoEliminated,
     updated_at: progress.updatedAt || new Date().toISOString(),
   };
 }
 
 export function rowToProgress(row: PuzzleProgressRow): GameProgress {
   const candidates = new Array<number>(81).fill(0);
+  const autoEliminated = new Array<number>(81).fill(0);
   for (let i = 0; i < 81; i++) {
     candidates[i] = Number(row.candidates?.[i] ?? 0) & 0x1ff;
+    autoEliminated[i] = Number(row.auto_eliminated?.[i] ?? 0) & 0x1ff;
   }
   return {
     date: row.puzzle_date,
@@ -92,6 +101,8 @@ export function rowToProgress(row: PuzzleProgressRow): GameProgress {
     hintsUsed: row.hints_used,
     mistakesCount: row.mistakes_count,
     autoCandidatesUsed: row.auto_candidates_used,
+    autoCandidatesEnabled: Boolean(row.auto_candidates_enabled),
+    autoEliminated,
     updatedAt: row.updated_at,
   };
 }
@@ -154,10 +165,11 @@ export async function updateDisplayName(userId: string, rawName: string): Promis
   if (profErr) throw profErr;
 
   // Keep existing leaderboard rows in sync with the updated display name
-  await supabase
+  const { error: lbErr } = await supabase
     .from('leaderboard_entries')
     .update({ display_name: clean })
     .eq('user_id', userId);
+  if (lbErr) throw lbErr;
 
   return clean;
 }
@@ -165,12 +177,13 @@ export async function updateDisplayName(userId: string, rawName: string): Promis
 export async function fetchCloudState(userId: string): Promise<{
   progressByDate: Record<string, GameProgress>;
   settings: AppSettings | null;
+  settingsUpdatedAt: string | null;
 }> {
   const [progRes, settingsRes] = await Promise.all([
     supabase
       .from('puzzle_progress')
       .select(
-        'user_id, puzzle_date, values_str, candidates, elapsed_seconds, completed, completed_at, hints_used, mistakes_count, auto_candidates_used, updated_at'
+        'user_id, puzzle_date, values_str, candidates, elapsed_seconds, completed, completed_at, hints_used, mistakes_count, auto_candidates_used, auto_candidates_enabled, auto_eliminated, updated_at'
       )
       .eq('user_id', userId),
     supabase
@@ -190,11 +203,11 @@ export async function fetchCloudState(userId: string): Promise<{
     progressByDate[row.puzzle_date] = rowToProgress(row);
   }
 
-  const settings = settingsRes.data
-    ? settingsRowToApp(settingsRes.data as UserSettingsRow)
-    : null;
+  const settingsRow = settingsRes.data as UserSettingsRow | null;
+  const settings = settingsRow ? settingsRowToApp(settingsRow) : null;
+  const settingsUpdatedAt = settingsRow?.updated_at ?? null;
 
-  return { progressByDate, settings };
+  return { progressByDate, settings, settingsUpdatedAt };
 }
 
 export async function upsertProgressRows(
@@ -254,7 +267,8 @@ export async function deleteCloudProgress(userId: string, date?: string): Promis
 
 export async function upsertCloudSettings(
   userId: string,
-  settings: AppSettings
+  settings: AppSettings,
+  updatedAt?: string
 ): Promise<void> {
   const { error } = await supabase.from('user_settings').upsert(
     {
@@ -265,7 +279,7 @@ export async function upsertCloudSettings(
       show_remaining_counts: settings.showRemainingCounts,
       show_timer: settings.showTimer,
       haptics_enabled: settings.hapticsEnabled,
-      updated_at: new Date().toISOString(),
+      updated_at: updatedAt ?? new Date().toISOString(),
     },
     { onConflict: 'user_id' }
   );

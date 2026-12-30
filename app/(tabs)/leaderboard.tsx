@@ -1,4 +1,4 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   CheckCircle2,
   ChevronLeft,
@@ -32,7 +32,7 @@ export default function LeaderboardScreen() {
   const router = useRouter();
   const { date: paramDate } = useLocalSearchParams<{ date?: string }>();
   const { colors } = useTheme();
-  const { puzzles, progressByDate, user } = useApp();
+  const { puzzles, progressByDate, user, cloudSyncSeq } = useApp();
 
   const latestDate = puzzles[0]?.date ?? '';
   const [selectedDate, setSelectedDate] = useState<string>(
@@ -79,9 +79,18 @@ export default function LeaderboardScreen() {
     [selectedDate]
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      void loadBoard(false);
+    }, [loadBoard])
+  );
+
+  // Also refresh when a cloud sync or solve upload finishes while this tab is mounted
   useEffect(() => {
-    void loadBoard(false);
-  }, [loadBoard]);
+    if (cloudSyncSeq > 0) {
+      void loadBoard(false);
+    }
+  }, [cloudSyncSeq, loadBoard]);
 
   const userProgress = selectedDate ? progressByDate[selectedDate] : undefined;
   const userSolved = Boolean(userProgress?.completed);
@@ -190,7 +199,9 @@ export default function LeaderboardScreen() {
             hitSlop={10}
             style={{ padding: 6, opacity: canPrev ? 1 : 0.25 }}
           >
-            <ChevronLeft size={20} color={colors.ink} />
+            <View pointerEvents="none">
+              <ChevronLeft size={20} color={colors.ink} />
+            </View>
           </Pressable>
 
           <View style={{ alignItems: 'center' }}>
@@ -213,7 +224,9 @@ export default function LeaderboardScreen() {
             hitSlop={10}
             style={{ padding: 6, opacity: canNext ? 1 : 0.25 }}
           >
-            <ChevronRight size={20} color={colors.ink} />
+            <View pointerEvents="none">
+              <ChevronRight size={20} color={colors.ink} />
+            </View>
           </Pressable>
         </View>
 

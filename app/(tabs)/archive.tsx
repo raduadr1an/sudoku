@@ -257,7 +257,9 @@ export default function ArchiveScreen() {
                   hitSlop={10}
                   style={[styles.navArrow, { opacity: canGoPrev ? 1 : 0.25 }]}
                 >
-                  <ChevronLeft size={20} color={colors.ink} />
+                  <View pointerEvents="none">
+                    <ChevronLeft size={20} color={colors.ink} />
+                  </View>
                 </Pressable>
                 <View style={{ alignItems: 'center' }}>
                   <Text style={[styles.monthTitle, { color: colors.ink }]}>
@@ -274,7 +276,9 @@ export default function ArchiveScreen() {
                   hitSlop={10}
                   style={[styles.navArrow, { opacity: canGoNext ? 1 : 0.25 }]}
                 >
-                  <ChevronRight size={20} color={colors.ink} />
+                  <View pointerEvents="none">
+                    <ChevronRight size={20} color={colors.ink} />
+                  </View>
                 </Pressable>
               </View>
 

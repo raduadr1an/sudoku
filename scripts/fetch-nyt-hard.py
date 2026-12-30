@@ -199,31 +199,50 @@ def fetch_live_nyt_hard() -> tuple[str, str, str] | None:
 
 def main() -> int:
     raw_puzzles: dict[str, tuple[str, str | None]] = {}
+    existing_count = 0
     parsed_count = 0
     skipped_count = 0
+
+    if OUT_PATH.exists():
+        try:
+            existing_rows = json.loads(OUT_PATH.read_text(encoding="utf-8"))
+            if isinstance(existing_rows, list):
+                for row in existing_rows:
+                    if (
+                        isinstance(row, list)
+                        and len(row) == 3
+                        and all(isinstance(x, str) for x in row)
+                    ):
+                        raw_puzzles[row[0]] = (row[1], row[2])
+                existing_count = len(raw_puzzles)
+                print(f"Seeded {existing_count} existing puzzles from {OUT_PATH}.")
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"[warn] Could not read existing archive: {exc}", file=sys.stderr)
 
     with tempfile.TemporaryDirectory() as tmp:
         repo_dir = Path(tmp) / "nyt-sudoku-scraper"
         print(f"Cloning {ARCHIVE_REPO} ...")
-        subprocess.run(
-            ["git", "clone", "--depth", "1", ARCHIVE_REPO, str(repo_dir)],
-            check=True,
-            stdout=subprocess.DEVNULL,
-        )
-
-        sudoku_dir = repo_dir / "sudoku"
-        for entry in sorted(sudoku_dir.iterdir()):
-            m = FILENAME_RE.match(entry.name)
-            if not m:
-                continue
-            date_str = m.group(1)
-            puzzle81 = parse_sdk(entry.read_text(encoding="utf-8", errors="replace"))
-            if puzzle81 is None:
-                print(f"[skip] Failed to parse {entry.name}", file=sys.stderr)
-                skipped_count += 1
-                continue
-            raw_puzzles[date_str] = (puzzle81, None)
-            parsed_count += 1
+        try:
+            subprocess.run(
+                ["git", "clone", "--depth", "1", ARCHIVE_REPO, str(repo_dir)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            sudoku_dir = repo_dir / "sudoku"
+            for entry in sorted(sudoku_dir.iterdir()):
+                m = FILENAME_RE.match(entry.name)
+                if not m:
+                    continue
+                date_str = m.group(1)
+                puzzle81 = parse_sdk(entry.read_text(encoding="utf-8", errors="replace"))
+                if puzzle81 is None:
+                    print(f"[skip] Failed to parse {entry.name}", file=sys.stderr)
+                    skipped_count += 1
+                    continue
+                raw_puzzles[date_str] = (puzzle81, raw_puzzles.get(date_str, ("", None))[1])
+                parsed_count += 1
+        except (subprocess.CalledProcessError, OSError) as exc:
+            print(f"[warn] Archive clone/parse failed: {exc}", file=sys.stderr)
 
     print(f"Parsed {parsed_count} archive .sdk files ({skipped_count} parse skips).")
 
@@ -248,6 +267,13 @@ def main() -> int:
             invalid_count += 1
             continue
         verified.append([date_str, puzzle81, solved])
+
+    if existing_count > 0 and len(verified) < existing_count:
+        print(
+            f"[error] Refusing to shrink archive from {existing_count} to {len(verified)} puzzles.",
+            file=sys.stderr,
+        )
+        return 1
 
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(verified, separators=(",", ":"))

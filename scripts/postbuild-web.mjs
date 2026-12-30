@@ -110,12 +110,39 @@ self.addEventListener('fetch', (event) => {
 });
 `;
 
+const appJsonPath = path.resolve('app.json');
+let baseUrl = '';
+if (fs.existsSync(appJsonPath)) {
+  try {
+    const appJson = JSON.parse(fs.readFileSync(appJsonPath, 'utf8'));
+    const rawBase = appJson?.expo?.experiments?.baseUrl ?? '';
+    baseUrl = String(rawBase).replace(/\/+$/, '');
+  } catch {
+    baseUrl = '';
+  }
+}
+
+const indexPath = path.join(distDir, 'index.html');
+if (fs.existsSync(indexPath)) {
+  let html = fs.readFileSync(indexPath, 'utf8');
+  const swPath = `${baseUrl}/sw.js`;
+  const swScope = `${baseUrl}/`;
+  html = html
+    .replaceAll('href="./manifest.json"', `href="${baseUrl}/manifest.json"`)
+    .replaceAll('href="./apple-touch-icon.png"', `href="${baseUrl}/apple-touch-icon.png"`)
+    .replaceAll(
+      "register('./sw.js')",
+      `register('${swPath}', { scope: '${swScope}' })`
+    );
+  fs.writeFileSync(indexPath, html, 'utf8');
+}
+
 fs.writeFileSync(path.join(distDir, 'sw.js'), swSource, 'utf8');
-fs.copyFileSync(path.join(distDir, 'index.html'), path.join(distDir, '404.html'));
+fs.copyFileSync(indexPath, path.join(distDir, '404.html'));
 fs.writeFileSync(path.join(distDir, '.nojekyll'), '', 'utf8');
 
 console.log(
-  `postbuild-web: generated sw.js (${CACHE_NAME_LOG(hash)}, ${precacheUrls.length} URLs), 404.html, and .nojekyll`
+  `postbuild-web: generated sw.js (${CACHE_NAME_LOG(hash)}, ${precacheUrls.length} URLs), rewrote index.html (baseUrl=${baseUrl || '/'}), copied 404.html, and .nojekyll`
 );
 
 function CACHE_NAME_LOG(h) {

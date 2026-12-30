@@ -21,11 +21,11 @@ import { useTheme } from '../../src/theme/ThemeContext';
 export default function StatsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { puzzles, progressByDate } = useApp();
+  const { puzzles, puzzleByDate, progressByDate } = useApp();
 
   const stats = useMemo(
-    () => computeStats(progressByDate, puzzles.length),
-    [progressByDate, puzzles.length]
+    () => computeStats(progressByDate, puzzles.length, undefined, puzzleByDate),
+    [progressByDate, puzzles.length, puzzleByDate]
   );
 
   const maxBucketCount = Math.max(

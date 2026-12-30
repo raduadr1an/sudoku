@@ -58,7 +58,8 @@ export default function AuthScreen() {
           setErrorMsg(res.error);
           return;
         }
-        router.back();
+        if (router.canGoBack()) router.back();
+        else router.replace('/');
       } else {
         const res = await signUp(trimmedEmail, password, trimmedName);
         if (res.error) {
@@ -69,7 +70,8 @@ export default function AuthScreen() {
           setConfirmEmailSent(true);
           return;
         }
-        router.back();
+        if (router.canGoBack()) router.back();
+        else router.replace('/');
       }
     } finally {
       setSubmitting(false);

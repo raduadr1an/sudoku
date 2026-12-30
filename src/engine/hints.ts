@@ -150,7 +150,13 @@ export function findNextHint(
         category: 'placement',
         nudgeText: `Look closely at ${cellLabel(i)} — only one candidate can legally fit there.`,
         explanationText: `Every other digit is already eliminated by peers in ${unitDisplay('row', cellRow(i))}, ${unitDisplay('col', cellCol(i))}, or ${unitDisplay('box', cellBox(i))}. Therefore ${cellLabel(i)} must be ${digit}.`,
-        focusUnitCells: [...ROWS[cellRow(i)], ...COLS[cellCol(i)]],
+        focusUnitCells: Array.from(
+          new Set([
+            ...ROWS[cellRow(i)],
+            ...COLS[cellCol(i)],
+            ...BOXES[cellBox(i)],
+          ])
+        ),
         causeCells: peersWithEvidence,
         targetCells: [i],
         placement: { cell: i, digit },

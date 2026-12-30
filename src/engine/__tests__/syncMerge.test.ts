@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeProgressMaps, mergeSingleProgress } from '../syncMerge';
+import { mergeProgressMaps, mergeSingleProgress, progressesMatch } from '../syncMerge';
 import type { GameProgress } from '../types';
 
 function makeProgress(overrides: Partial<GameProgress> = {}): GameProgress {
@@ -124,6 +124,20 @@ describe('syncMerge', () => {
     expect(res.merged['2026-12-27'].completed).toBe(true);
     expect(res.toUpload.map((p) => p.date)).toEqual(['2026-12-29']);
     expect(res.changedLocally).toBe(true);
+  });
+
+  it('detects autoCandidatesEnabled and autoEliminated changes in progressesMatch', () => {
+    const base = makeProgress();
+    const withAutoOn = makeProgress({ autoCandidatesEnabled: true });
+    expect(progressesMatch(base, withAutoOn)).toBe(false);
+
+    const elim = new Array<number>(81).fill(0);
+    elim[5] = 1 << 2;
+    const withElim = makeProgress({ autoEliminated: elim });
+    expect(progressesMatch(base, withElim)).toBe(false);
+
+    const withSameElim = makeProgress({ autoEliminated: elim.slice() });
+    expect(progressesMatch(withElim, withSameElim)).toBe(true);
   });
 });
 

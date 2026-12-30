@@ -28,12 +28,17 @@ export function progressesMatch(a: GameProgress, b: GameProgress): boolean {
     a.hintsUsed !== b.hintsUsed ||
     a.mistakesCount !== b.mistakesCount ||
     a.autoCandidatesUsed !== b.autoCandidatesUsed ||
+    Boolean(a.autoCandidatesEnabled) !== Boolean(b.autoCandidatesEnabled) ||
     (a.completedAt ?? null) !== (b.completedAt ?? null)
   ) {
     return false;
   }
   for (let i = 0; i < 81; i++) {
-    if (a.values[i] !== b.values[i] || a.candidates[i] !== b.candidates[i]) {
+    if (
+      a.values[i] !== b.values[i] ||
+      a.candidates[i] !== b.candidates[i] ||
+      (a.autoEliminated?.[i] ?? 0) !== (b.autoEliminated?.[i] ?? 0)
+    ) {
       return false;
     }
   }

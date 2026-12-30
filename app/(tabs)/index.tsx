@@ -55,8 +55,8 @@ export default function TodayScreen() {
       : null;
 
   const stats = useMemo(
-    () => computeStats(progressByDate, puzzles.length),
-    [progressByDate, puzzles.length]
+    () => computeStats(progressByDate, puzzles.length, undefined, puzzleByDate),
+    [progressByDate, puzzles.length, puzzleByDate]
   );
 
   const continueCandidate = useMemo(() => {
@@ -127,7 +127,9 @@ export default function TodayScreen() {
                 { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
               ]}
             >
-              <Settings size={18} color={colors.ink} strokeWidth={1.8} />
+              <View pointerEvents="none">
+                <Settings size={18} color={colors.ink} strokeWidth={1.8} />
+              </View>
             </Pressable>
           </View>
           <Text style={[styles.brandTitle, { color: colors.ink }]}>The Hard Edition</Text>

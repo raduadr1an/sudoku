@@ -8,6 +8,7 @@ import {
   getDisplayedCandidates,
   parseGrid,
   placeDigit,
+  recordHintRevealed,
   toggleAutoCandidatesMode,
   toggleCandidate,
   undoMove,
@@ -17,7 +18,7 @@ import {
   getVisibleErrorCells,
   prunePeerCandidates,
 } from '../candidates';
-import { digitBit, digitsToMask, hasDigit } from '../geometry';
+import { BOXES, cellBox, digitBit, digitsToMask, hasDigit } from '../geometry';
 import { findNextHint } from '../hints';
 import { solvePuzzle } from '../solver';
 import { computeStats } from '../stats';
@@ -124,37 +125,70 @@ describe('Logical Hint Solver', () => {
     expect(hint!.targetCells).toContain(emptyIdx);
   });
 
-  it('detects Pointing Pair elimination', () => {
-    // Construct a minimal synthetic candidate state with a Pointing Pair in Box 0 row 0 on digit 1
+  it('detects Pointing Pair elimination deterministically', () => {
+    const fixedSol =
+      '123456789' +
+      '456789123' +
+      '789123456' +
+      '234567891' +
+      '567891234' +
+      '891234567' +
+      '345678912' +
+      '678912345' +
+      '912345678';
     const values = new Array<number>(81).fill(0);
-    const cands = new Array<number>(81).fill(digitsToMask([2, 3, 4, 5, 6, 7, 8, 9]));
-    // Put digit 1 only in R1C1 and R1C2 inside Box 1, and also in R1C4 outside Box 1
-    cands[0] |= digitBit(1);
-    cands[1] |= digitBit(1);
-    cands[3] |= digitBit(1);
-    // Avoid naked/hidden singles by building a valid solution string matching our cells
-    const sol = puzzles[0][2];
-    // Place valid non-conflicting dummy values? Easier: check directly via a board where
-    // digit 1 has 0 singles in any unit except Box 1 rows 0 cols 0,1 + R1C4.
-    for (let i = 0; i < 81; i++) {
-      cands[i] = digitsToMask([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    }
-    // Remove digit 1 from rest of Box 1 (rows 1,2 cols 0..2) and R1C3 (index 2)
+    const cands = new Array<number>(81).fill(
+      digitsToMask([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    );
+    // Restrict digit 1 in Box 0 to R1C1 (0) and R1C2 (1) so it eliminates 1 from R1C4..R1C9
     cands[2] &= ~digitBit(1);
     for (const i of [9, 10, 11, 18, 19, 20]) {
       cands[i] &= ~digitBit(1);
     }
-    // Ensure true solution digit is present in every cell's userCandidates
-    for (let i = 0; i < 81; i++) {
-      const sd = Number(sol[i]);
-      if (sd === 1 && !hasDigit(cands[i], 1)) {
-        // Put 1 only where allowed: skip this synthetic test if conflict with sol[i]
-        return;
-      }
-    }
-    const hint = findNextHint(values, cands, sol);
+
+    const hint = findNextHint(values, cands, fixedSol);
     expect(hint).not.toBeNull();
     expect(hint!.technique).toBe('Pointing Pair');
+    expect(hint!.causeCells).toEqual([0, 1]);
+    expect(hint!.targetCells).toEqual([3, 4, 5, 6, 7, 8]);
+  });
+
+  it('includes the cell box in Naked Single focusUnitCells', () => {
+    const fixedSol =
+      '123456789' +
+      '456789123' +
+      '789123456' +
+      '234567891' +
+      '567891234' +
+      '891234567' +
+      '345678912' +
+      '678912345' +
+      '912345678';
+    const values = parseGrid(fixedSol);
+    values[0] = 0; // Single empty cell at R1C1 (Box 0)
+
+    const hint = findNextHint(values, new Array<number>(81).fill(0), fixedSol);
+    expect(hint).not.toBeNull();
+    expect(hint!.technique).toBe('Naked Single');
+    expect(hint!.placement).toEqual({ cell: 0, digit: 1 });
+    for (const bCell of BOXES[cellBox(0)]) {
+      expect(hint!.focusUnitCells).toContain(bCell);
+    }
+    expect(new Set(hint!.focusUnitCells).size).toBe(21);
+  });
+
+  it('counts hint once across Explain Why and Apply', () => {
+    const entry = makeEntry(puzzles[0]);
+    let prog = createInitialProgress(entry);
+    const hint = findNextHint(prog.values, prog.candidates, entry.solution);
+    expect(hint).not.toBeNull();
+    expect(hint!.category).not.toBe('mistake');
+
+    prog = recordHintRevealed(prog);
+    expect(prog.hintsUsed).toBe(1);
+
+    const applied = applyHintToBoard(prog, entry, hint!, DEFAULT_SETTINGS, true);
+    expect(applied.progress.hintsUsed).toBe(1);
   });
 
   it('solves 5 real NYT Hard puzzles step-by-step using only hints', () => {
@@ -269,6 +303,37 @@ describe('Board Actions, Undo & Stats', () => {
     const off = toggleAutoCandidatesMode(erased);
     expect(off.autoCandidatesEnabled).toBe(false);
     expect(getDisplayedCandidates(off)[emptyIdx]).toBe(0);
+  });
+
+  it('counts cloud-synced in-progress puzzles in computeStats even with empty history and 0s timer', () => {
+    const entry = makeEntry(puzzles[0]);
+    const syncedWithDigit = createInitialProgress(entry);
+    const emptyIdx = syncedWithDigit.values.findIndex((v) => v === 0);
+    syncedWithDigit.values[emptyIdx] = Number(entry.solution[emptyIdx]);
+    syncedWithDigit.history = [];
+    syncedWithDigit.elapsedSeconds = 0;
+
+    const entry2 = makeEntry(puzzles[1]);
+    const syncedWithAuto = toggleAutoCandidatesMode(createInitialProgress(entry2));
+    syncedWithAuto.history = [];
+    syncedWithAuto.elapsedSeconds = 0;
+
+    const map = new Map<string, PuzzleEntry>([
+      [entry.date, entry],
+      [entry2.date, entry2],
+    ]);
+
+    const stats = computeStats(
+      {
+        [entry.date]: syncedWithDigit,
+        [entry2.date]: syncedWithAuto,
+      },
+      puzzles.length,
+      new Date('2026-12-30T12:00:00'),
+      map
+    );
+
+    expect(stats.totalInProgress).toBe(2);
   });
 });
 

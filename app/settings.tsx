@@ -115,12 +115,19 @@ export default function SettingsScreen() {
 
   const handleSignOut = () => {
     if (Platform.OS === 'web') {
-      void signOut();
+      if (
+        typeof window !== 'undefined' &&
+        window.confirm(
+          'Sign out? Your account progress stays synced to your account and will return when you sign back in.'
+        )
+      ) {
+        void signOut();
+      }
       return;
     }
     Alert.alert(
       'Sign Out',
-      'Your local progress stays on this device. Sign back in anytime to resume cloud sync.',
+      'Your account progress stays synced to your account and will return when you sign back in.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Sign Out', style: 'destructive', onPress: () => void signOut() },
@@ -130,7 +137,14 @@ export default function SettingsScreen() {
 
   const handleResetAll = () => {
     if (Platform.OS === 'web') {
-      clearAllProgress();
+      if (
+        typeof window !== 'undefined' &&
+        window.confirm(
+          'This deletes all saved games, streaks, and solve times. The downloaded puzzle archive will stay intact.'
+        )
+      ) {
+        clearAllProgress();
+      }
       return;
     }
     Alert.alert(

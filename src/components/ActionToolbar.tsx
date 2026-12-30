@@ -45,7 +45,7 @@ function ToolButton({ label, active, badge, disabled, onPress, icon }: ToolButto
         },
       ]}
     >
-      <View style={styles.iconWrap}>
+      <View style={styles.iconWrap} pointerEvents="none">
         {icon}
         {badge ? (
           <View style={[styles.badge, { backgroundColor: colors.accentGold }]}>

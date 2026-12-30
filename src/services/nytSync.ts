@@ -157,48 +157,74 @@ export interface SyncResult {
   status: 'updated' | 'up_to_date' | 'offline';
 }
 
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
 export async function syncLatestNytHard(
   existingDates: Set<string>,
   targetDate: string = getLocalIsoDate()
 ): Promise<SyncResult> {
-  if (existingDates.has(targetDate)) {
+  const candidateDates = [
+    targetDate,
+    shiftIsoDate(targetDate, -1),
+    shiftIsoDate(targetDate, -2),
+  ];
+  const missing = candidateDates.filter((d) => !existingDates.has(d));
+  if (missing.length === 0) {
     return { added: [], status: 'up_to_date' };
   }
+
+  const added: PuzzleEntry[] = [];
+  const foundDates = new Set<string>(existingDates);
+  let sawReachableResponse = false;
 
   // Primary: live NYT Sudoku HTML (works natively on iOS/Android; web may hit CORS)
   try {
     const resp = await fetchWithTimeout(NYT_HARD_URL);
     if (resp.ok) {
+      sawReachableResponse = true;
       const html = await resp.text();
       const parsed = parseNytHtml(html);
-      if (parsed && !existingDates.has(parsed.date)) {
-        return { added: [parsed], status: 'updated' };
-      }
-      if (parsed && existingDates.has(parsed.date)) {
-        return { added: [], status: 'up_to_date' };
+      if (parsed && !foundDates.has(parsed.date)) {
+        added.push(parsed);
+        foundDates.add(parsed.date);
       }
     }
   } catch {
-    // Fall through to GitHub archive raw file
+    // Fall through to GitHub archive raw files
   }
 
-  // Fallback: CORS-friendly GitHub archive raw .sdk file
-  try {
-    const sdkUrl = `${GITHUB_RAW_BASE}/nyt-hard-${targetDate}.sdk`;
-    const resp = await fetchWithTimeout(sdkUrl);
-    if (resp.ok) {
-      const text = await resp.text();
-      const parsed = parseSdkText(text, targetDate);
-      if (parsed && !existingDates.has(parsed.date)) {
-        return { added: [parsed], status: 'updated' };
+  // Fallback: CORS-friendly GitHub archive raw .sdk files for any still-missing recent dates
+  const stillMissing = missing.filter((d) => !foundDates.has(d));
+  for (const dateStr of stillMissing) {
+    try {
+      const sdkUrl = `${GITHUB_RAW_BASE}/nyt-hard-${dateStr}.sdk`;
+      const resp = await fetchWithTimeout(sdkUrl);
+      if (resp.ok) {
+        sawReachableResponse = true;
+        const text = await resp.text();
+        const parsed = parseSdkText(text, dateStr);
+        if (parsed && !foundDates.has(parsed.date)) {
+          added.push(parsed);
+          foundDates.add(parsed.date);
+        }
+      } else if (resp.status === 404) {
+        sawReachableResponse = true;
       }
-    } else if (resp.status === 404) {
-      return { added: [], status: 'up_to_date' };
+    } catch {
+      // Continue trying remaining dates
     }
-  } catch {
-    return { added: [], status: 'offline' };
   }
 
-  return { added: [], status: 'offline' };
+  if (added.length > 0) {
+    return { added, status: 'updated' };
+  }
+  return { added: [], status: sawReachableResponse ? 'up_to_date' : 'offline' };
 }
 

@@ -233,8 +233,22 @@ export function fillAutoCandidates(progress: GameProgress): GameProgress {
   return {
     ...progress,
     candidates: computed,
-    history: pushSnapshot(progress.history, progress.values, progress.candidates),
+    history: pushSnapshot(
+      progress.history,
+      progress.values,
+      progress.candidates,
+      progress.autoEliminated
+    ),
     autoCandidatesUsed: true,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function recordHintRevealed(progress: GameProgress): GameProgress {
+  if (progress.completed) return progress;
+  return {
+    ...progress,
+    hintsUsed: progress.hintsUsed + 1,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -243,11 +257,13 @@ export function applyHintToBoard(
   progress: GameProgress,
   puzzle: PuzzleEntry,
   hint: HintResult,
-  settings: AppSettings
+  settings: AppSettings,
+  alreadyCounted = false
 ): { progress: GameProgress; justCompleted: boolean } {
   if (progress.completed) {
     return { progress, justCompleted: false };
   }
+  const nextHintsUsed = alreadyCounted ? progress.hintsUsed : progress.hintsUsed + 1;
 
   if (hint.category === 'mistake') {
     if (hint.technique === 'Candidate Warning') {
@@ -262,7 +278,7 @@ export function applyHintToBoard(
               progress.candidates,
               progress.autoEliminated
             ),
-            hintsUsed: progress.hintsUsed + 1,
+            hintsUsed: nextHintsUsed,
             updatedAt: new Date().toISOString(),
           },
           justCompleted: false,
@@ -279,7 +295,7 @@ export function applyHintToBoard(
             progress.candidates,
             progress.autoEliminated
           ),
-          hintsUsed: progress.hintsUsed + 1,
+          hintsUsed: nextHintsUsed,
           updatedAt: new Date().toISOString(),
         },
         justCompleted: false,
@@ -296,8 +312,13 @@ export function applyHintToBoard(
       progress: {
         ...progress,
         values: nextValues,
-        history: pushSnapshot(progress.history, progress.values, progress.candidates),
-        hintsUsed: progress.hintsUsed + 1,
+        history: pushSnapshot(
+          progress.history,
+          progress.values,
+          progress.candidates,
+          progress.autoEliminated
+        ),
+        hintsUsed: nextHintsUsed,
         updatedAt: new Date().toISOString(),
       },
       justCompleted: false,
@@ -315,7 +336,7 @@ export function applyHintToBoard(
     return {
       progress: {
         ...res.progress,
-        hintsUsed: progress.hintsUsed + 1,
+        hintsUsed: nextHintsUsed,
       },
       justCompleted: res.justCompleted,
     };
@@ -342,7 +363,7 @@ export function applyHintToBoard(
             progress.candidates,
             prevElim
           ),
-          hintsUsed: progress.hintsUsed + 1,
+          hintsUsed: nextHintsUsed,
           updatedAt: new Date().toISOString(),
         },
         justCompleted: false,
@@ -374,7 +395,7 @@ export function applyHintToBoard(
           progress.candidates,
           progress.autoEliminated
         ),
-        hintsUsed: progress.hintsUsed + 1,
+        hintsUsed: nextHintsUsed,
         updatedAt: new Date().toISOString(),
       },
       justCompleted: false,
@@ -439,9 +460,21 @@ export function getFillProgress(
 
 export function hasAnyProgress(progress: GameProgress | undefined, puzzle: PuzzleEntry): boolean {
   if (!progress) return false;
-  if (progress.completed || progress.elapsedSeconds > 0 || progress.hintsUsed > 0) return true;
+  if (
+    progress.completed ||
+    progress.elapsedSeconds > 0 ||
+    progress.hintsUsed > 0 ||
+    progress.autoCandidatesEnabled
+  ) {
+    return true;
+  }
   for (let i = 0; i < 81; i++) {
-    if (!isGivenCell(puzzle.puzzle, i) && (progress.values[i] !== 0 || progress.candidates[i] !== 0)) {
+    if (
+      !isGivenCell(puzzle.puzzle, i) &&
+      (progress.values[i] !== 0 ||
+        progress.candidates[i] !== 0 ||
+        (progress.autoEliminated?.[i] ?? 0) !== 0)
+    ) {
       return true;
     }
   }
