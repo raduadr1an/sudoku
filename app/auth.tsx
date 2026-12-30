@@ -22,18 +22,37 @@ type Mode = 'signin' | 'signup';
 export default function AuthScreen() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { signIn, signUp } = useApp();
+  const { signIn, signUp, resendConfirmation } = useApp();
 
   const [mode, setMode] = useState<Mode>('signin');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [resendMsg, setResendMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [confirmEmailSent, setConfirmEmailSent] = useState(false);
 
+  const handleResendConfirmation = async () => {
+    setResendMsg(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setResendMsg('Please enter a valid email address first.');
+      return;
+    }
+    setResending(true);
+    try {
+      const res = await resendConfirmation(trimmedEmail);
+      setResendMsg(res.error ?? 'Confirmation email resent. Check your inbox.');
+    } finally {
+      setResending(false);
+    }
+  };
+
   const handleSubmit = async () => {
     setErrorMsg(null);
+    setResendMsg(null);
     const trimmedEmail = email.trim();
     const trimmedName = displayName.trim();
 
@@ -132,6 +151,7 @@ export default function AuthScreen() {
               <Pressable
                 onPress={() => {
                   setConfirmEmailSent(false);
+                  setResendMsg(null);
                   setMode('signin');
                 }}
                 style={[styles.primaryBtn, { backgroundColor: colors.accent }]}
@@ -140,6 +160,29 @@ export default function AuthScreen() {
                   Back to Sign In
                 </Text>
               </Pressable>
+              <Pressable
+                disabled={resending}
+                onPress={() => void handleResendConfirmation()}
+                style={[styles.resendBtn, { opacity: resending ? 0.6 : 1 }]}
+              >
+                <Text style={[styles.resendBtnText, { color: colors.inkSecondary }]}>
+                  {resending ? 'Sending…' : 'Resend confirmation email'}
+                </Text>
+              </Pressable>
+              {resendMsg ? (
+                <Text
+                  style={[
+                    styles.resendFeedback,
+                    {
+                      color: resendMsg.includes('resent')
+                        ? colors.success
+                        : colors.errorInk,
+                    },
+                  ]}
+                >
+                  {resendMsg}
+                </Text>
+              ) : null}
             </View>
           ) : (
             <>
@@ -274,7 +317,37 @@ export default function AuthScreen() {
                     <Text style={[styles.errorText, { color: colors.errorInk }]}>
                       {errorMsg}
                     </Text>
+                    {mode === 'signin' && errorMsg.toLowerCase().includes('confirm') ? (
+                      <Pressable
+                        disabled={resending}
+                        onPress={() => void handleResendConfirmation()}
+                        style={{ marginTop: 6, opacity: resending ? 0.6 : 1 }}
+                      >
+                        <Text
+                          style={[
+                            styles.resendBtnText,
+                            { color: colors.ink, textAlign: 'left' },
+                          ]}
+                        >
+                          {resending ? 'Sending…' : 'Resend confirmation email'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
+                ) : null}
+                {!confirmEmailSent && resendMsg ? (
+                  <Text
+                    style={[
+                      styles.resendFeedback,
+                      {
+                        color: resendMsg.includes('resent')
+                          ? colors.success
+                          : colors.errorInk,
+                      },
+                    ]}
+                  >
+                    {resendMsg}
+                  </Text>
                 ) : null}
 
                 <Pressable
@@ -405,6 +478,21 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontFamily: FONTS.sansSemiBold,
     fontSize: 15,
+  },
+  resendBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+  },
+  resendBtnText: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 12,
+    textDecorationLine: 'underline',
+    textAlign: 'center',
+  },
+  resendFeedback: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 12,
+    textAlign: 'center',
   },
   footerNote: {
     fontFamily: FONTS.sansRegular,

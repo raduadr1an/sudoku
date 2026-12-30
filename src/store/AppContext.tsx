@@ -28,7 +28,7 @@ import {
   upsertProgressRows,
 } from '../services/cloudSync';
 import { syncLatestNytHard } from '../services/nytSync';
-import { supabase } from '../services/supabase';
+import { getEmailRedirectUrl, supabase } from '../services/supabase';
 
 const STORAGE_KEYS = {
   legacyProgress: '@nyt_hard:progress:v1',
@@ -93,6 +93,7 @@ interface AppContextValue {
     password: string,
     displayName: string
   ) => Promise<{ error?: string; needsEmailConfirmation?: boolean }>;
+  resendConfirmation: (email: string) => Promise<{ error?: string }>;
   signOut: () => Promise<void>;
   changeDisplayName: (name: string) => Promise<{ error?: string }>;
   syncCloudNow: () => Promise<void>;
@@ -757,6 +758,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         email: email.trim().toLowerCase(),
         password,
         options: {
+          emailRedirectTo: getEmailRedirectUrl(),
           data: {
             display_name: cleanName,
           },
@@ -767,6 +769,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { needsEmailConfirmation: true };
       }
       setDisplayName(cleanName);
+      return {};
+    },
+    []
+  );
+
+  const resendConfirmation = useCallback(
+    async (email: string): Promise<{ error?: string }> => {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim().toLowerCase(),
+        options: {
+          emailRedirectTo: getEmailRedirectUrl(),
+        },
+      });
+      if (error) return { error: error.message };
       return {};
     },
     []
@@ -834,6 +851,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLastPlayedDate,
       signIn,
       signUp,
+      resendConfirmation,
       signOut,
       changeDisplayName,
       syncCloudNow,
@@ -859,6 +877,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setLastPlayedDate,
       signIn,
       signUp,
+      resendConfirmation,
       signOut,
       changeDisplayName,
       syncCloudNow,
