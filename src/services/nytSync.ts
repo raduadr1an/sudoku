@@ -1,0 +1,204 @@
+import { getLocalIsoDate } from '../data/puzzles';
+import { solvePuzzle } from '../engine/solver';
+import type { PuzzleEntry } from '../engine/types';
+
+const NYT_HARD_URL = 'https://www.nytimes.com/puzzles/sudoku/hard';
+const GITHUB_RAW_BASE =
+  'https://raw.githubusercontent.com/Abbe98/nyt-sudoku-scraper/master/sudoku';
+
+function countClues(puzzle: string): number {
+  let count = 0;
+  for (let i = 0; i < puzzle.length; i++) {
+    const ch = puzzle[i];
+    if (ch >= '1' && ch <= '9') count++;
+  }
+  return count;
+}
+
+/**
+ * Extracts a balanced JSON object starting at `startIndex` (which must point to '{').
+ */
+function extractJsonObject(text: string, startIndex: number): string | null {
+  if (text[startIndex] !== '{') return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = startIndex; i < text.length; i++) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        return text.slice(startIndex, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
+export function parseNytHtml(html: string): PuzzleEntry | null {
+  const marker = 'window.gameData = ';
+  const idx = html.indexOf(marker);
+  if (idx === -1) return null;
+
+  const jsonStart = html.indexOf('{', idx + marker.length);
+  if (jsonStart === -1) return null;
+
+  const jsonStr = extractJsonObject(html, jsonStart);
+  if (!jsonStr) return null;
+
+  let data: any;
+  try {
+    data = JSON.parse(jsonStr);
+  } catch {
+    return null;
+  }
+
+  const hard = data?.hard;
+  const printDate = hard?.print_date;
+  const puzzleArr = hard?.puzzle_data?.puzzle;
+  const solutionArr = hard?.puzzle_data?.solution;
+
+  if (
+    typeof printDate !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(printDate) ||
+    !Array.isArray(puzzleArr) ||
+    puzzleArr.length !== 81 ||
+    !Array.isArray(solutionArr) ||
+    solutionArr.length !== 81
+  ) {
+    return null;
+  }
+
+  const puzzle = puzzleArr.map((n: unknown) => {
+    const v = Number(n);
+    return v >= 1 && v <= 9 ? String(v) : '0';
+  }).join('');
+  const solution = solutionArr.map((n: unknown) => String(Number(n))).join('');
+
+  if (!/^[0-9]{81}$/.test(puzzle) || !/^[1-9]{81}$/.test(solution)) {
+    return null;
+  }
+
+  const check = solvePuzzle(puzzle);
+  if (!check.valid || !check.unique || check.solution !== solution) {
+    return null;
+  }
+
+  return {
+    date: printDate,
+    puzzle,
+    solution,
+    clueCount: countClues(puzzle),
+    source: 'live',
+  };
+}
+
+export function parseSdkText(text: string, date: string): PuzzleEntry | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('#'));
+
+  if (lines.length !== 9) return null;
+
+  let puzzle = '';
+  for (const line of lines) {
+    if (line.length !== 9) return null;
+    for (const ch of line) {
+      if (ch === '.' || ch === '0') puzzle += '0';
+      else if (ch >= '1' && ch <= '9') puzzle += ch;
+      else return null;
+    }
+  }
+
+  const check = solvePuzzle(puzzle);
+  if (!check.valid || !check.unique || !check.solution) {
+    return null;
+  }
+
+  return {
+    date,
+    puzzle,
+    solution: check.solution,
+    clueCount: countClues(puzzle),
+    source: 'live',
+  };
+}
+
+async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export interface SyncResult {
+  added: PuzzleEntry[];
+  status: 'updated' | 'up_to_date' | 'offline';
+}
+
+export async function syncLatestNytHard(
+  existingDates: Set<string>,
+  targetDate: string = getLocalIsoDate()
+): Promise<SyncResult> {
+  if (existingDates.has(targetDate)) {
+    return { added: [], status: 'up_to_date' };
+  }
+
+  // Primary: live NYT Sudoku HTML (works natively on iOS/Android; web may hit CORS)
+  try {
+    const resp = await fetchWithTimeout(NYT_HARD_URL);
+    if (resp.ok) {
+      const html = await resp.text();
+      const parsed = parseNytHtml(html);
+      if (parsed && !existingDates.has(parsed.date)) {
+        return { added: [parsed], status: 'updated' };
+      }
+      if (parsed && existingDates.has(parsed.date)) {
+        return { added: [], status: 'up_to_date' };
+      }
+    }
+  } catch {
+    // Fall through to GitHub archive raw file
+  }
+
+  // Fallback: CORS-friendly GitHub archive raw .sdk file
+  try {
+    const sdkUrl = `${GITHUB_RAW_BASE}/nyt-hard-${targetDate}.sdk`;
+    const resp = await fetchWithTimeout(sdkUrl);
+    if (resp.ok) {
+      const text = await resp.text();
+      const parsed = parseSdkText(text, targetDate);
+      if (parsed && !existingDates.has(parsed.date)) {
+        return { added: [parsed], status: 'updated' };
+      }
+    } else if (resp.status === 404) {
+      return { added: [], status: 'up_to_date' };
+    }
+  } catch {
+    return { added: [], status: 'offline' };
+  }
+
+  return { added: [], status: 'offline' };
+}
+
