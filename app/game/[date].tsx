@@ -351,7 +351,7 @@ export default function GameScreen() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace('/(tabs)');
+      router.replace('/');
     }
   }, [router, saveProgress]);
 
@@ -400,11 +400,13 @@ export default function GameScreen() {
       <Pressable
         onPress={handleBack}
         hitSlop={12}
-        style={styles.topIconBtn}
+        style={({ pressed }) => [styles.topIconBtn, { opacity: pressed ? 0.5 : 1 }]}
         accessibilityRole="button"
         accessibilityLabel="Back"
       >
-        <ChevronLeft size={24} color={colors.ink} />
+        <View pointerEvents="none">
+          <ChevronLeft size={24} color={colors.ink} />
+        </View>
       </Pressable>
 
       <View style={styles.titleBlock}>
@@ -440,11 +442,13 @@ export default function GameScreen() {
         <Pressable
           onPress={() => router.push('/settings')}
           hitSlop={10}
-          style={styles.topIconBtn}
+          style={({ pressed }) => [styles.topIconBtn, { opacity: pressed ? 0.5 : 1 }]}
           accessibilityRole="button"
           accessibilityLabel="Settings"
         >
-          <Settings size={19} color={colors.ink} strokeWidth={1.8} />
+          <View pointerEvents="none">
+            <Settings size={19} color={colors.ink} strokeWidth={1.8} />
+          </View>
         </Pressable>
       </View>
     </View>
@@ -624,8 +628,8 @@ const styles = StyleSheet.create({
     minHeight: 42,
   },
   topIconBtn: {
-    minWidth: 40,
-    minHeight: 40,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 2,

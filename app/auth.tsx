@@ -85,15 +85,21 @@ export default function AuthScreen() {
         <Pressable
           onPress={() => {
             if (router.canGoBack()) router.back();
-            else router.replace('/(tabs)');
+            else router.replace('/');
           }}
           hitSlop={10}
-          style={[
+          style={({ pressed }) => [
             styles.closeBtn,
-            { backgroundColor: colors.surfaceSubtle, borderColor: colors.border },
+            {
+              backgroundColor: colors.surfaceSubtle,
+              borderColor: colors.border,
+              opacity: pressed ? 0.6 : 1,
+            },
           ]}
         >
-          <X size={18} color={colors.ink} />
+          <View pointerEvents="none">
+            <X size={18} color={colors.ink} />
+          </View>
         </Pressable>
       </View>
 
