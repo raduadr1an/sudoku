@@ -1,5 +1,5 @@
 import { computeAutoCandidates, prunePeerCandidates } from './candidates';
-import { clearDigitBit, toggleDigitBit } from './geometry';
+import { clearDigitBit, digitBit, hasDigit, toggleDigitBit } from './geometry';
 import type {
   AppSettings,
   BoardSnapshot,
@@ -47,9 +47,47 @@ export function createInitialProgress(puzzle: PuzzleEntry): GameProgress {
   };
 }
 
-function pushSnapshot(history: readonly BoardSnapshot[], values: number[], candidates: number[]): BoardSnapshot[] {
-  const next = [...history, { values: values.slice(), candidates: candidates.slice() }];
+function pushSnapshot(
+  history: readonly BoardSnapshot[],
+  values: number[],
+  candidates: number[],
+  autoEliminated?: number[]
+): BoardSnapshot[] {
+  const snapshot: BoardSnapshot = {
+    values: values.slice(),
+    candidates: candidates.slice(),
+    ...(autoEliminated ? { autoEliminated: autoEliminated.slice() } : {}),
+  };
+  const next = [...history, snapshot];
   return next.length > MAX_HISTORY ? next.slice(next.length - MAX_HISTORY) : next;
+}
+
+export function getDisplayedCandidates(progress: GameProgress): number[] {
+  if (!progress.autoCandidatesEnabled) {
+    return progress.candidates;
+  }
+  const auto = computeAutoCandidates(progress.values);
+  const elim = progress.autoEliminated;
+  if (!elim) return auto;
+  const out = new Array<number>(81);
+  for (let i = 0; i < 81; i++) {
+    out[i] = auto[i] & ~(elim[i] ?? 0);
+  }
+  return out;
+}
+
+export function toggleAutoCandidatesMode(progress: GameProgress): GameProgress {
+  if (progress.completed) return progress;
+  const nextEnabled = !progress.autoCandidatesEnabled;
+  return {
+    ...progress,
+    autoCandidatesEnabled: nextEnabled,
+    autoEliminated: progress.autoEliminated
+      ? progress.autoEliminated.slice()
+      : new Array<number>(81).fill(0),
+    autoCandidatesUsed: progress.autoCandidatesUsed || nextEnabled,
+    updatedAt: new Date().toISOString(),
+  };
 }
 
 export function placeDigit(
@@ -94,7 +132,12 @@ export function placeDigit(
       ...progress,
       values: nextValues,
       candidates: nextCandidates,
-      history: pushSnapshot(progress.history, progress.values, progress.candidates),
+      history: pushSnapshot(
+        progress.history,
+        progress.values,
+        progress.candidates,
+        progress.autoEliminated
+      ),
       mistakesCount: wasMistake ? progress.mistakesCount + 1 : progress.mistakesCount,
       completed: justCompleted,
       completedAt: justCompleted ? now : progress.completedAt,
@@ -115,13 +158,34 @@ export function toggleCandidate(
     return progress;
   }
 
+  if (progress.autoCandidatesEnabled) {
+    const autoMask = computeAutoCandidates(progress.values)[cell];
+    if (!hasDigit(autoMask, digit)) {
+      return progress;
+    }
+    const prevElim = progress.autoEliminated ?? new Array<number>(81).fill(0);
+    const nextElim = prevElim.slice();
+    nextElim[cell] = toggleDigitBit(nextElim[cell], digit);
+    return {
+      ...progress,
+      autoEliminated: nextElim,
+      history: pushSnapshot(progress.history, progress.values, progress.candidates, prevElim),
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   const nextCandidates = progress.candidates.slice();
   nextCandidates[cell] = toggleDigitBit(nextCandidates[cell], digit);
 
   return {
     ...progress,
     candidates: nextCandidates,
-    history: pushSnapshot(progress.history, progress.values, progress.candidates),
+    history: pushSnapshot(
+      progress.history,
+      progress.values,
+      progress.candidates,
+      progress.autoEliminated
+    ),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -134,14 +198,21 @@ export function eraseCell(
   if (progress.completed || isGivenCell(puzzle.puzzle, cell)) {
     return progress;
   }
-  if (progress.values[cell] === 0 && progress.candidates[cell] === 0) {
+  const hasAutoElim = Boolean(progress.autoCandidatesEnabled && progress.autoEliminated?.[cell]);
+  if (progress.values[cell] === 0 && progress.candidates[cell] === 0 && !hasAutoElim) {
     return progress;
   }
 
   const nextValues = progress.values.slice();
   const nextCandidates = progress.candidates.slice();
+  const prevElim = progress.autoEliminated;
+  const nextElim = prevElim ? prevElim.slice() : undefined;
+
   if (nextValues[cell] !== 0) {
     nextValues[cell] = 0;
+    if (nextElim) nextElim[cell] = 0;
+  } else if (progress.autoCandidatesEnabled && nextElim && nextElim[cell] !== 0) {
+    nextElim[cell] = 0;
   } else {
     nextCandidates[cell] = 0;
   }
@@ -150,7 +221,8 @@ export function eraseCell(
     ...progress,
     values: nextValues,
     candidates: nextCandidates,
-    history: pushSnapshot(progress.history, progress.values, progress.candidates),
+    ...(nextElim ? { autoEliminated: nextElim } : {}),
+    history: pushSnapshot(progress.history, progress.values, progress.candidates, prevElim),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -179,12 +251,34 @@ export function applyHintToBoard(
 
   if (hint.category === 'mistake') {
     if (hint.technique === 'Candidate Warning') {
+      if (progress.autoCandidatesEnabled) {
+        return {
+          progress: {
+            ...progress,
+            autoEliminated: new Array<number>(81).fill(0),
+            history: pushSnapshot(
+              progress.history,
+              progress.values,
+              progress.candidates,
+              progress.autoEliminated
+            ),
+            hintsUsed: progress.hintsUsed + 1,
+            updatedAt: new Date().toISOString(),
+          },
+          justCompleted: false,
+        };
+      }
       const auto = computeAutoCandidates(progress.values);
       return {
         progress: {
           ...progress,
           candidates: auto,
-          history: pushSnapshot(progress.history, progress.values, progress.candidates),
+          history: pushSnapshot(
+            progress.history,
+            progress.values,
+            progress.candidates,
+            progress.autoEliminated
+          ),
           hintsUsed: progress.hintsUsed + 1,
           updatedAt: new Date().toISOString(),
         },
@@ -228,6 +322,33 @@ export function applyHintToBoard(
   }
 
   if (hint.category === 'elimination' && hint.eliminations) {
+    if (progress.autoCandidatesEnabled) {
+      const prevElim = progress.autoEliminated ?? new Array<number>(81).fill(0);
+      const nextElim = prevElim.slice();
+      for (const elim of hint.eliminations) {
+        let mask = nextElim[elim.cell] ?? 0;
+        for (const d of elim.digits) {
+          mask |= digitBit(d);
+        }
+        nextElim[elim.cell] = mask;
+      }
+      return {
+        progress: {
+          ...progress,
+          autoEliminated: nextElim,
+          history: pushSnapshot(
+            progress.history,
+            progress.values,
+            progress.candidates,
+            prevElim
+          ),
+          hintsUsed: progress.hintsUsed + 1,
+          updatedAt: new Date().toISOString(),
+        },
+        justCompleted: false,
+      };
+    }
+
     // If affected cells have no pencil marks yet, seed with auto-candidates
     // so the player clearly sees the elimination applied.
     const needsSeed = hint.eliminations.some((e) => progress.candidates[e.cell] === 0);
@@ -247,7 +368,12 @@ export function applyHintToBoard(
       progress: {
         ...progress,
         candidates: nextCandidates,
-        history: pushSnapshot(progress.history, progress.values, progress.candidates),
+        history: pushSnapshot(
+          progress.history,
+          progress.values,
+          progress.candidates,
+          progress.autoEliminated
+        ),
         hintsUsed: progress.hintsUsed + 1,
         updatedAt: new Date().toISOString(),
       },
@@ -265,6 +391,7 @@ export function undoMove(progress: GameProgress): GameProgress {
     ...progress,
     values: prev.values.slice(),
     candidates: prev.candidates.slice(),
+    ...(prev.autoEliminated ? { autoEliminated: prev.autoEliminated.slice() } : {}),
     history: progress.history.slice(0, -1),
     updatedAt: new Date().toISOString(),
   };

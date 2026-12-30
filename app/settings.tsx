@@ -158,7 +158,10 @@ export default function SettingsScreen() {
       <View style={[styles.header, { borderBottomColor: colors.border }]}>
         <Text style={[styles.headerTitle, { color: colors.ink }]}>Settings</Text>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/(tabs)');
+          }}
           hitSlop={10}
           style={[
             styles.closeBtn,

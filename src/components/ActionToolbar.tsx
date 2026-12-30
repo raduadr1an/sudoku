@@ -7,6 +7,7 @@ import { useTheme } from '../theme/ThemeContext';
 interface ActionToolbarProps {
   canUndo: boolean;
   notesMode: boolean;
+  autoCandidatesMode: boolean;
   disabled?: boolean;
   onUndo: () => void;
   onErase: () => void;
@@ -67,6 +68,7 @@ function ToolButton({ label, active, badge, disabled, onPress, icon }: ToolButto
 export function ActionToolbar({
   canUndo,
   notesMode,
+  autoCandidatesMode,
   disabled,
   onUndo,
   onErase,
@@ -106,9 +108,17 @@ export function ActionToolbar({
       />
       <ToolButton
         label="Auto"
+        active={autoCandidatesMode}
+        badge={autoCandidatesMode ? 'ON' : undefined}
         disabled={disabled}
         onPress={onAutoCandidates}
-        icon={<Sparkles size={20} color={colors.ink} strokeWidth={1.8} />}
+        icon={
+          <Sparkles
+            size={20}
+            color={autoCandidatesMode ? colors.accentContrast : colors.ink}
+            strokeWidth={1.8}
+          />
+        }
       />
       <ToolButton
         label="Hint"

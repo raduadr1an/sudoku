@@ -3,9 +3,13 @@ import rawPuzzles from '../../data/nyt-hard-puzzles.json';
 import {
   applyHintToBoard,
   createInitialProgress,
+  eraseCell,
   fillAutoCandidates,
+  getDisplayedCandidates,
   parseGrid,
   placeDigit,
+  toggleAutoCandidatesMode,
+  toggleCandidate,
   undoMove,
 } from '../board';
 import {
@@ -231,6 +235,40 @@ describe('Board Actions, Undo & Stats', () => {
     expect(stats.timeDistribution[0].count).toBe(1); // <10m
     expect(stats.timeDistribution[1].count).toBe(1); // 10-20m
     expect(stats.timeDistribution[2].count).toBe(1); // 20-30m
+  });
+
+  it('toggles auto-candidates mode on/off, prunes on placement, supports eliminations and undo', () => {
+    const entry = makeEntry(puzzles[0]);
+    const initial = createInitialProgress(entry);
+    const emptyIdx = initial.values.findIndex((v) => v === 0);
+    const solDigit = Number(entry.solution[emptyIdx]) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
+    // OFF by default: displayed candidates are empty
+    expect(getDisplayedCandidates(initial)[emptyIdx]).toBe(0);
+
+    // Toggle ON: legal candidates appear
+    let on = toggleAutoCandidatesMode(initial);
+    expect(on.autoCandidatesEnabled).toBe(true);
+    expect(on.autoCandidatesUsed).toBe(true);
+    expect(hasDigit(getDisplayedCandidates(on)[emptyIdx], solDigit)).toBe(true);
+
+    // Eliminate a candidate in Notes mode while Auto is ON, then undo
+    const eliminated = toggleCandidate(on, entry, emptyIdx, solDigit);
+    expect(hasDigit(getDisplayedCandidates(eliminated)[emptyIdx], solDigit)).toBe(false);
+    const restored = undoMove(eliminated);
+    expect(hasDigit(getDisplayedCandidates(restored)[emptyIdx], solDigit)).toBe(true);
+
+    // Place a digit: peer cells automatically lose it; erasing restores it
+    const rowPeer = Math.floor(emptyIdx / 9) * 9 + ((emptyIdx % 9) === 0 ? 1 : 0);
+    const placed = placeDigit(restored, entry, emptyIdx, solDigit, DEFAULT_SETTINGS).progress;
+    expect(hasDigit(getDisplayedCandidates(placed)[rowPeer], solDigit)).toBe(false);
+    const erased = eraseCell(placed, entry, emptyIdx);
+    expect(hasDigit(getDisplayedCandidates(erased)[emptyIdx], solDigit)).toBe(true);
+
+    // Toggle OFF: hides auto-candidates and shows manual candidates (still empty)
+    const off = toggleAutoCandidatesMode(erased);
+    expect(off.autoCandidatesEnabled).toBe(false);
+    expect(getDisplayedCandidates(off)[emptyIdx]).toBe(0);
   });
 });
 

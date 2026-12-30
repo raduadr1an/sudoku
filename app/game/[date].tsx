@@ -24,10 +24,11 @@ import {
   applyHintToBoard,
   createInitialProgress,
   eraseCell,
-  fillAutoCandidates,
   formatTime,
+  getDisplayedCandidates,
   getRemainingDigitCounts,
   placeDigit,
+  toggleAutoCandidatesMode,
   toggleCandidate,
   undoMove,
 } from '../../src/engine/board';
@@ -222,7 +223,7 @@ export default function GameScreen() {
   const handleAutoCandidates = useCallback(() => {
     const curr = progressRef.current;
     if (!curr || paused || curr.completed) return;
-    const next = fillAutoCandidates(curr);
+    const next = toggleAutoCandidatesMode(curr);
     setHint(null);
     commitProgress(next);
     triggerLightHaptic(settings.hapticsEnabled);
@@ -231,7 +232,11 @@ export default function GameScreen() {
   const handleRequestHint = useCallback(() => {
     const curr = progressRef.current;
     if (!curr || !puzzle || paused || curr.completed) return;
-    const found = findNextHint(curr.values, curr.candidates, puzzle.solution);
+    const found = findNextHint(
+      curr.values,
+      getDisplayedCandidates(curr),
+      puzzle.solution
+    );
     if (found) {
       setHint(found);
       setHintStep(1);
@@ -341,6 +346,21 @@ export default function GameScreen() {
     [progress]
   );
 
+  const handleBack = useCallback(() => {
+    if (progressRef.current) saveProgress(progressRef.current);
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)');
+    }
+  }, [router, saveProgress]);
+
+  const autoCandidatesMode = Boolean(progress?.autoCandidatesEnabled);
+  const displayedCandidates = useMemo(
+    () => (progress ? getDisplayedCandidates(progress) : new Array<number>(81).fill(0)),
+    [progress]
+  );
+
   // Compute responsive layout & crisp board pixel size divisible by 9
   const isLandscape = width > height && width >= 540;
   const safeH = height - insets.top - insets.bottom;
@@ -363,7 +383,7 @@ export default function GameScreen() {
             Puzzle not found
           </Text>
           <Pressable
-            onPress={() => router.back()}
+            onPress={handleBack}
             style={[styles.backBtnFallback, { backgroundColor: colors.accent }]}
           >
             <Text style={{ color: colors.accentContrast, fontFamily: FONTS.sansSemiBold }}>
@@ -378,11 +398,8 @@ export default function GameScreen() {
   const topBarContent = (
     <View style={[styles.topBar, isLandscape && styles.topBarLandscape]}>
       <Pressable
-        onPress={() => {
-          if (progressRef.current) saveProgress(progressRef.current);
-          router.back();
-        }}
-        hitSlop={10}
+        onPress={handleBack}
+        hitSlop={12}
         style={styles.topIconBtn}
         accessibilityRole="button"
         accessibilityLabel="Back"
@@ -445,7 +462,7 @@ export default function GameScreen() {
       boardSize={boardSize}
       puzzle={puzzle.puzzle}
       values={progress.values}
-      candidates={progress.candidates}
+      candidates={displayedCandidates}
       selectedCell={selectedCell}
       errorCells={errorCells}
       highlightMatchingDigits={settings.highlightMatchingDigits}
@@ -474,6 +491,7 @@ export default function GameScreen() {
       <ActionToolbar
         canUndo={progress.history.length > 0}
         notesMode={notesMode}
+        autoCandidatesMode={autoCandidatesMode}
         disabled={paused || progress.completed}
         onUndo={handleUndo}
         onErase={handleErase}
@@ -606,7 +624,11 @@ const styles = StyleSheet.create({
     minHeight: 42,
   },
   topIconBtn: {
-    padding: 6,
+    minWidth: 40,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
   },
   titleBlock: {
     alignItems: 'center',

@@ -17,12 +17,15 @@ export interface PuzzleEntry {
 export interface BoardSnapshot {
   values: number[]; // length 81, 0..9
   candidates: number[]; // length 81, 9-bit masks (bit 1 << (d - 1))
+  autoEliminated?: number[]; // length 81, masks eliminated while auto-candidates mode is on
 }
 
 export interface GameProgress {
   date: string;
   values: number[];
   candidates: number[];
+  autoCandidatesEnabled?: boolean;
+  autoEliminated?: number[];
   history: BoardSnapshot[];
   elapsedSeconds: number;
   completed: boolean;
