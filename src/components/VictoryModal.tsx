@@ -1,4 +1,4 @@
-import { Award, CheckCircle2, Sparkles } from 'lucide-react-native';
+import { Award, CheckCircle2, Sparkles, Trophy } from 'lucide-react-native';
 import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { formatDisplayDate } from '../data/puzzles';
@@ -14,6 +14,7 @@ interface VictoryModalProps {
   mistakesCount: number;
   isPersonalBest: boolean;
   onNextPuzzle: () => void;
+  onViewRanks: () => void;
   onBackToArchive: () => void;
   onClose: () => void;
 }
@@ -26,6 +27,7 @@ export function VictoryModal({
   mistakesCount,
   isPersonalBest,
   onNextPuzzle,
+  onViewRanks,
   onBackToArchive,
   onClose,
 }: VictoryModalProps) {
@@ -93,6 +95,19 @@ export function VictoryModal({
           >
             <Text style={[styles.primaryBtnText, { color: colors.accentContrast }]}>
               Next Unsolved Hard
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={onViewRanks}
+            style={[
+              styles.ranksBtn,
+              { backgroundColor: colors.accentGoldSoft, borderColor: colors.accentGold },
+            ]}
+          >
+            <Trophy size={15} color={colors.accentGold} strokeWidth={2.2} />
+            <Text style={[styles.secondaryBtnText, { color: colors.ink }]}>
+              View Daily Ranks
             </Text>
           </Pressable>
 
@@ -210,6 +225,16 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     fontFamily: FONTS.sansSemiBold,
     fontSize: 15,
+  },
+  ranksBtn: {
+    flexDirection: 'row',
+    gap: 6,
+    width: '100%',
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   secondaryBtn: {
     width: '100%',

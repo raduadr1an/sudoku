@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { BarChart3, Calendar, Sun } from 'lucide-react-native';
+import { BarChart3, Calendar, Sun, Trophy } from 'lucide-react-native';
 import React from 'react';
 import { FONTS } from '../../src/theme/tokens';
 import { useTheme } from '../../src/theme/ThemeContext';
@@ -40,6 +40,15 @@ export default function TabsLayout() {
           title: 'Archive',
           tabBarIcon: ({ color, size }) => (
             <Calendar size={size - 2} color={color} strokeWidth={2} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="leaderboard"
+        options={{
+          title: 'Ranks',
+          tabBarIcon: ({ color, size }) => (
+            <Trophy size={size - 2} color={color} strokeWidth={2} />
           ),
         }}
       />

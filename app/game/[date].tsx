@@ -538,6 +538,13 @@ export default function GameScreen() {
             router.replace('/(tabs)/archive');
           }
         }}
+        onViewRanks={() => {
+          setShowVictory(false);
+          router.replace({
+            pathname: '/(tabs)/leaderboard',
+            params: { date: puzzle.date },
+          });
+        }}
         onBackToArchive={() => {
           setShowVictory(false);
           router.replace('/(tabs)/archive');

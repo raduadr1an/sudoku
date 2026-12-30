@@ -1,6 +1,14 @@
 import { useRouter } from 'expo-router';
-import { RefreshCw, Trash2, X } from 'lucide-react-native';
-import React from 'react';
+import {
+  Cloud,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  Trash2,
+  User,
+  X,
+} from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,6 +18,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -46,7 +55,52 @@ export default function SettingsScreen() {
     triggerSync,
     clearAllProgress,
     puzzles,
+    user,
+    displayName,
+    cloudSyncStatus,
+    syncCloudNow,
+    changeDisplayName,
+    signOut,
   } = useApp();
+
+  const [nameDraft, setNameDraft] = useState(displayName ?? '');
+  const [nameSaving, setNameSaving] = useState(false);
+  const [nameMsg, setNameMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNameDraft(displayName ?? '');
+  }, [displayName]);
+
+  const handleSaveName = async () => {
+    setNameMsg(null);
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      setNameMsg('Display name cannot be empty.');
+      return;
+    }
+    setNameSaving(true);
+    try {
+      const res = await changeDisplayName(trimmed);
+      setNameMsg(res.error ?? 'Saved');
+    } finally {
+      setNameSaving(false);
+    }
+  };
+
+  const handleSignOut = () => {
+    if (Platform.OS === 'web') {
+      void signOut();
+      return;
+    }
+    Alert.alert(
+      'Sign Out',
+      'Your local progress stays on this device. Sign back in anytime to resume cloud sync.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign Out', style: 'destructive', onPress: () => void signOut() },
+      ]
+    );
+  };
 
   const handleResetAll = () => {
     if (Platform.OS === 'web') {
@@ -62,6 +116,15 @@ export default function SettingsScreen() {
       ]
     );
   };
+
+  const cloudLabel =
+    cloudSyncStatus === 'syncing'
+      ? 'Syncing…'
+      : cloudSyncStatus === 'synced'
+        ? 'Synced'
+        : cloudSyncStatus === 'offline'
+          ? 'Offline'
+          : 'Ready';
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]}>
@@ -81,6 +144,136 @@ export default function SettingsScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* Account & Cloud Sync */}
+        <Text style={[styles.sectionLabel, { color: colors.inkMuted }]}>
+          ACCOUNT & CLOUD SYNC
+        </Text>
+        <View
+          style={[
+            styles.cardGroup,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          {!user ? (
+            <View style={styles.accountGuestBox}>
+              <View style={styles.accountRow}>
+                <User size={18} color={colors.inkSecondary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rowTitle, { color: colors.ink }]}>
+                    Offline Guest Mode
+                  </Text>
+                  <Text style={[styles.rowDesc, { color: colors.inkSecondary }]}>
+                    Progress is saved only on this device. Sign in to sync across devices
+                    and join the Daily Leaderboard.
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() => router.push('/auth')}
+                style={[styles.signInBtn, { backgroundColor: colors.accent }]}
+              >
+                <LogIn size={15} color={colors.accentContrast} />
+                <Text style={[styles.signInText, { color: colors.accentContrast }]}>
+                  Sign In / Create Account
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <View style={styles.accountProfileBox}>
+                <View style={styles.accountRow}>
+                  <Cloud size={18} color={colors.accentGold} strokeWidth={2} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.rowTitle, { color: colors.ink }]}>
+                      {user.email}
+                    </Text>
+                    <Text style={[styles.rowDesc, { color: colors.inkSecondary }]}>
+                      Cloud sync: {cloudLabel}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.nameEditRow}>
+                  <TextInput
+                    value={nameDraft}
+                    onChangeText={setNameDraft}
+                    placeholder="Display name"
+                    placeholderTextColor={colors.inkMuted}
+                    maxLength={32}
+                    autoCapitalize="words"
+                    style={[
+                      styles.nameInput,
+                      {
+                        color: colors.ink,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surfaceSubtle,
+                      },
+                    ]}
+                  />
+                  <Pressable
+                    disabled={nameSaving}
+                    onPress={() => void handleSaveName()}
+                    style={[styles.saveNameBtn, { backgroundColor: colors.accent }]}
+                  >
+                    {nameSaving ? (
+                      <ActivityIndicator size="small" color={colors.accentContrast} />
+                    ) : (
+                      <Text
+                        style={[styles.saveNameText, { color: colors.accentContrast }]}
+                      >
+                        Save
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
+                {nameMsg ? (
+                  <Text
+                    style={[
+                      styles.nameFeedback,
+                      {
+                        color: nameMsg === 'Saved' ? colors.success : colors.errorInk,
+                      },
+                    ]}
+                  >
+                    {nameMsg}
+                  </Text>
+                ) : null}
+              </View>
+
+              <Pressable
+                disabled={cloudSyncStatus === 'syncing'}
+                onPress={() => void syncCloudNow()}
+                style={[
+                  styles.actionRow,
+                  { borderTopWidth: 1, borderTopColor: colors.border },
+                ]}
+              >
+                {cloudSyncStatus === 'syncing' ? (
+                  <ActivityIndicator size="small" color={colors.ink} />
+                ) : (
+                  <RefreshCw size={16} color={colors.ink} />
+                )}
+                <Text style={[styles.rowTitle, { color: colors.ink }]}>
+                  Sync Cloud Now
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleSignOut}
+                style={[
+                  styles.actionRow,
+                  { borderTopWidth: 1, borderTopColor: colors.border },
+                ]}
+              >
+                <LogOut size={16} color={colors.inkSecondary} />
+                <Text style={[styles.rowTitle, { color: colors.inkSecondary }]}>
+                  Sign Out
+                </Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+
         {/* Mistake Checking */}
         <Text style={[styles.sectionLabel, { color: colors.inkMuted }]}>
           MISTAKE CHECKING
@@ -288,35 +481,64 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginLeft: 2,
   },
-  card: {
-    borderRadius: 14,
-    borderWidth: 1,
-    padding: 14,
-    gap: 10,
-  },
   cardGroup: {
     borderRadius: 14,
     borderWidth: 1,
     overflow: 'hidden',
   },
-  segmented: {
+  accountGuestBox: {
+    padding: 14,
+    gap: 12,
+  },
+  accountProfileBox: {
+    padding: 14,
+    gap: 10,
+  },
+  accountRow: {
     flexDirection: 'row',
-    padding: 3,
-    borderRadius: 10,
-    borderWidth: 1,
-    gap: 3,
-  },
-  segBtn: {
-    flex: 1,
     alignItems: 'center',
-    paddingVertical: 8,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    gap: 10,
   },
-  segText: {
+  signInBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  signInText: {
     fontFamily: FONTS.sansSemiBold,
     fontSize: 13,
+  },
+  nameEditRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  nameInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    fontFamily: FONTS.sansRegular,
+    fontSize: 14,
+  },
+  saveNameBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 9,
+    minWidth: 64,
+    alignItems: 'center',
+  },
+  saveNameText: {
+    fontFamily: FONTS.sansSemiBold,
+    fontSize: 13,
+  },
+  nameFeedback: {
+    fontFamily: FONTS.sansMedium,
+    fontSize: 11,
   },
   optionRow: {
     flexDirection: 'row',
@@ -361,4 +583,3 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
 });
-
