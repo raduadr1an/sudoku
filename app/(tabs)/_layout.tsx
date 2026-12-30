@@ -2,7 +2,6 @@ import { Tabs } from 'expo-router';
 import { BarChart3, Calendar, Sun, Trophy } from 'lucide-react-native';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FONTS } from '../../src/theme/tokens';
 import { useTheme } from '../../src/theme/ThemeContext';
 
@@ -16,9 +15,10 @@ const TAB_CONFIG: Record<
   stats: { label: 'Stats', Icon: BarChart3 },
 };
 
-function CustomTabBar({ state, descriptors, navigation }: any) {
+type CustomTabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
+
+function CustomTabBar({ state, descriptors, emitter, navigateToTab, insets }: CustomTabBarProps) {
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   const bottomPad = Math.max(insets.bottom, 10);
 
   return (
@@ -35,7 +35,7 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
         },
       ]}
     >
-      {state.routes.map((route: any, index: number) => {
+      {state.routes.map((route, index) => {
         const meta = TAB_CONFIG[route.name];
         if (!meta) return null;
         const focused = state.index === index;
@@ -43,13 +43,13 @@ function CustomTabBar({ state, descriptors, navigation }: any) {
         const options = descriptors[route.key]?.options;
 
         const onPress = () => {
-          const event = navigation.emit({
+          const event = emitter.emit({
             type: 'tabPress',
             target: route.key,
             canPreventDefault: true,
           });
           if (!focused && !event.defaultPrevented) {
-            navigation.navigate(route.name);
+            navigateToTab(route.key);
           }
         };
 
